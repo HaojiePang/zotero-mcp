@@ -3,6 +3,9 @@
 [![GitHub branch status](https://img.shields.io/github/check-runs/kujenga/zotero-mcp/main)](https://github.com/kujenga/zotero-mcp/actions)
 [![PyPI - Version](https://img.shields.io/pypi/v/zotero-mcp)](https://pypi.org/project/zotero-mcp/)
 
+> **Forked from [kujenga/zotero-mcp](https://github.com/kujenga/zotero-mcp) (v0.1.6, MIT License).**
+> **Added: Write tools** — `zotero_create_items`, `zotero_create_collections`, `zotero_add_to_collection` — that allow AI assistants to create Zotero items, create collections (folders), and add items to collections via the Zotero Web API.
+
 This project is a python server that implements the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/introduction) for [Zotero](https://www.zotero.org/), giving you access to your Zotero library within AI assistants. It is intended to implement a small but maximally useful set of interactions with Zotero for use with [MCP clients](https://modelcontextprotocol.io/clients).
 
 <a href="https://glama.ai/mcp/servers/jknz38ntu4">
@@ -13,9 +16,22 @@ This project is a python server that implements the [Model Context Protocol (MCP
 
 This MCP server provides the following tools:
 
+### Read tools (from upstream)
+
 - `zotero_search_items`: Search for items in your Zotero library using a text query
 - `zotero_item_metadata`: Get detailed metadata information about a specific Zotero item
 - `zotero_item_fulltext`: Get the full text of a specific Zotero item (i.e. PDF contents)
+
+### Write tools (added in this fork)
+
+- `zotero_create_items`: Create new items in your Zotero library from JSON templates, optionally adding them to a collection
+- `zotero_create_collections`: Create new collections (folders) with optional parent collections
+- `zotero_add_to_collection`: Add existing items to a collection by item key
+
+**Write tools require:**
+- `UNSAFE_OPERATIONS=all` (safety gate)
+- A Zotero Web API key with write permissions (generate at https://www.zotero.org/settings/keys)
+- Write operations use the Zotero Web API exclusively (the Zotero 7 local API on port 23119 does not support POST)
 
 These can be discovered and accessed through any MCP client or through the [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector).
 
@@ -39,6 +55,7 @@ These are the available configuration options:
 - `ZOTERO_API_KEY`: Your Zotero API key (not required for the local API)
 - `ZOTERO_LIBRARY_ID`: Your Zotero library ID (your user ID for user libraries, not required for the local API)
 - `ZOTERO_LIBRARY_TYPE`: The type of library (user or group, default: user)
+- `UNSAFE_OPERATIONS`: Set to `all` to enable write tools (required for create/update operations)
 
 ### [`uvx`](https://docs.astral.sh/uv/getting-started/installation/) with Local Zotero API
 

@@ -39,6 +39,31 @@ class AttachmentDetails(BaseModel):
     content_type: str
 
 
+def get_zotero_write_client() -> zotero.Zotero:
+    """Get Zotero client for write operations (always uses web API).
+
+    Write operations are not supported by the Zotero 7 local API (port 23119).
+    A Zotero Web API key with write permissions is required.
+    """
+    library_id = os.getenv("ZOTERO_LIBRARY_ID")
+    library_type = os.getenv("ZOTERO_LIBRARY_TYPE", "user")
+    api_key = os.getenv("ZOTERO_API_KEY")
+
+    if not all([library_id, api_key]):
+        raise ValueError(
+            "Write operations require ZOTERO_LIBRARY_ID and ZOTERO_API_KEY. "
+            "Generate a key at https://www.zotero.org/settings/keys "
+            "and ensure it has write permissions."
+        )
+
+    return zotero.Zotero(
+        library_id=library_id,
+        library_type=library_type,
+        api_key=api_key,
+        local=False,
+    )
+
+
 def get_attachment_details(
     zot: zotero.Zotero,
     item: dict[str, Any],

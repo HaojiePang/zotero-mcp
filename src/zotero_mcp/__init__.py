@@ -1,8 +1,14 @@
+import json
+import os
 from typing import Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 
-from zotero_mcp.client import get_attachment_details, get_zotero_client
+from zotero_mcp.client import (
+    get_attachment_details,
+    get_zotero_client,
+    get_zotero_write_client,
+)
 
 # Create an MCP server
 mcp = FastMCP("Zotero")
@@ -336,3 +342,185 @@ def search_items(
         formatted_results.append("\n".join(entry))
 
     return "\n\n".join(header + formatted_results)
+
+
+# ---------------------------------------------------------------------------
+# Write tools (require UNSAFE_OPERATIONS=all and a web API key with write access)
+# ---------------------------------------------------------------------------
+
+
+def _write_allowed() -> bool:
+    return os.getenv("UNSAFE_OPERATIONS", "") == "all"
+
+
+@mcp.tool(
+    name="zotero_create_items",
+    description=(
+        "Create new items in your Zotero library. "
+        "Accepts a JSON string of item templates (single object or array). "
+        "Optionally add the created items to a collection by name or key. "
+        "Requires UNSAFE_OPERATIONS=all and a Zotero API key with write permissions."
+    ),
+)
+def create_items(items_json: str, collection: str | None = None) -> str:
+    if not _write_allowed():
+        return "Error: Write operations are disabled. Set UNSAFE_OPERATIONS=all to enable."
+
+    try:
+        templates = json.loads(items_json)
+        if isinstance(templates, dict):
+            templates = [templates]
+    except json.JSONDecodeError as e:
+        return f"Error parsing items JSON: {e}"
+
+    try:
+        zot = get_zotero_write_client()
+        result = zot.create_items(templates)
+    except Exception as e:
+        return f"Error creating items: {e}"
+
+    # Extract created item keys and titles
+    # API returns: {"success": {"0": "ABCD1234", "1": "EFGH5678"}, "successful": {"0": {...}, "1": {...}}}
+    item_keys: list[str] = []
+    titles: dict[str, str] = {}
+    if isinstance(result, dict) and "success" in result:
+        item_keys = list(result["success"].values())
+        if "successful" in result:
+            for _idx, data in result["successful"].items():
+                title = data.get("data", {}).get("title", "?")
+                key = data.get("key", "") or data.get("data", {}).get("key", "")
+                if key:
+                    titles[key] = title
+    elif isinstance(result, list):
+        item_keys = [item.get("key", "?") for item in result if isinstance(item, dict)]
+        titles = {item.get("key", "?"): item.get("data", {}).get("title", "?")
+                  for item in result if isinstance(item, dict)}
+    else:
+        return f"Unexpected response: {result}"
+
+    lines = [f"Created {len(item_keys)} item(s):"]
+    for key in item_keys:
+        title = titles.get(key, key)
+        lines.append(f"  • {title} (key: `{key}`)")
+
+    if collection:
+        try:
+            col_key = _resolve_collection(zot, collection)
+            if col_key:
+                for item_key in item_keys:
+                    item = zot.item(item_key)
+                    if 'collections' not in item['data']:
+                        item['data']['collections'] = []
+                    zot.addto_collection(col_key, item)
+                lines.append(f"\nAdded to collection: {collection}")
+            else:
+                lines.append(f"\nWarning: Collection '{collection}' not found. Items created but not added to collection.")
+        except Exception as e:
+            lines.append(f"\nWarning: Could not add to collection '{collection}': {e}")
+
+    return "\n".join(lines)
+
+
+@mcp.tool(
+    name="zotero_create_collections",
+    description=(
+        "Create new collections (folders) in your Zotero library. "
+        "Accepts a JSON string of collection specs: "
+        '[{"name": "My Folder", "parent": "ParentNameOrKey"}] . '
+        "The parent field is optional. "
+        "Requires UNSAFE_OPERATIONS=all and a Zotero API key with write permissions."
+    ),
+)
+def create_collections(collections_json: str) -> str:
+    if not _write_allowed():
+        return "Error: Write operations are disabled. Set UNSAFE_OPERATIONS=all to enable."
+
+    try:
+        specs = json.loads(collections_json)
+        if isinstance(specs, dict):
+            specs = [specs]
+    except json.JSONDecodeError as e:
+        return f"Error parsing collections JSON: {e}"
+
+    try:
+        zot = get_zotero_write_client()
+
+        # Resolve parent collection keys for each spec
+        templates = []
+        for s in specs:
+            entry = {"name": s["name"]}
+            if parent := s.get("parent"):
+                parent_key = _resolve_collection(zot, parent)
+                if parent_key:
+                    entry["parentCollection"] = parent_key
+                else:
+                    return f"Error: Parent collection '{parent}' not found."
+            templates.append(entry)
+
+        result = zot.create_collections(templates)
+    except Exception as e:
+        return f"Error creating collections: {e}"
+
+    if isinstance(result, dict) and "success" in result:
+        created = result["success"]
+    else:
+        return f"Unexpected response: {result}"
+
+    lines = [f"Created {len(created)} collection(s):"]
+    for i, (key, _) in enumerate(created.items()):
+        lines.append(f"  • {specs[i]['name']} (key: `{key}`)")
+
+    return "\n".join(lines)
+
+
+@mcp.tool(
+    name="zotero_add_to_collection",
+    description=(
+        "Add one or more items to a collection in your Zotero library. "
+        "Provide the collection name or key, and a JSON array of item keys. "
+        "Requires UNSAFE_OPERATIONS=all and a Zotero API key with write permissions."
+    ),
+)
+def add_to_collection(collection: str, item_keys_json: str) -> str:
+    if not _write_allowed():
+        return "Error: Write operations are disabled. Set UNSAFE_OPERATIONS=all to enable."
+
+    try:
+        item_keys = json.loads(item_keys_json)
+        if isinstance(item_keys, str):
+            item_keys = [item_keys]
+    except json.JSONDecodeError as e:
+        return f"Error parsing item keys JSON: {e}"
+
+    try:
+        zot = get_zotero_write_client()
+        col_key = _resolve_collection(zot, collection)
+        if not col_key:
+            return f"Error: Collection '{collection}' not found."
+
+        for item_key in item_keys:
+            item = zot.item(item_key)
+            if 'collections' not in item['data']:
+                item['data']['collections'] = []
+            zot.addto_collection(col_key, item)
+    except Exception as e:
+        return f"Error adding items to collection: {e}"
+
+    return f"Added {len(item_keys)} item(s) to collection '{collection}' (key: `{col_key}`)."
+
+
+def _resolve_collection(zot, name_or_key: str) -> str | None:
+    """Resolve a collection name or key to its key. Returns None if not found."""
+    try:
+        collections = zot.collections()
+        for c in collections:
+            data = c["data"]
+            if data["key"] == name_or_key:
+                return data["key"]
+        for c in collections:
+            if data := c.get("data", {}):
+                if data.get("name", "").lower() == name_or_key.lower():
+                    return data["key"]
+        return None
+    except Exception:
+        return None
