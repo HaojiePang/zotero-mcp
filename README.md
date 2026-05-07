@@ -33,11 +33,51 @@ This MCP server provides the following tools:
 - A Zotero Web API key with write permissions (generate at https://www.zotero.org/settings/keys)
 - Write operations use the Zotero Web API exclusively (the Zotero 7 local API on port 23119 does not support POST)
 
+## Usage
+
+### `zotero_create_items`
+
+Create one or more Zotero items from JSON templates. Uses the [Zotero item template format](https://www.zotero.org/support/dev/web_api/v3/write_requests).
+
+```json
+{
+  "items_json": "[{\"itemType\": \"journalArticle\", \"title\": \"Paper Title\", \"creators\": [{\"creatorType\": \"author\", \"firstName\": \"John\", \"lastName\": \"Smith\"}], \"date\": \"2025\", \"publicationTitle\": \"Journal Name\", \"DOI\": \"10.1234/example\"}]",
+  "collection": "Todo"
+}
+```
+
+The `collection` parameter is optional. When provided, newly created items are automatically added to that collection (looked up by name or key).
+
+### `zotero_create_collections`
+
+Create one or more collections (folders), optionally nested under a parent.
+
+```json
+{
+  "collections_json": "[{\"name\": \"My Project\", \"parent\": \"Todo\"}]"
+}
+```
+
+Both `name` and `parent` keys accept collection names or keys. The `parent` field is optional.
+
+### `zotero_add_to_collection`
+
+Add existing items to a collection by their item keys.
+
+```json
+{
+  "collection": "Todo",
+  "item_keys_json": "[\"ABC1234\", \"DEF5678\"]"
+}
+```
+
 These can be discovered and accessed through any MCP client or through the [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector).
 
 Each tool returns formatted text containing relevant information from your Zotero items, and AI assistants such as Claude can use them sequentially, searching for items then retrieving their metadata or text content.
 
 ## Installation
+
+> **Note:** The write tools are currently only available in this fork, not in the upstream PyPI package. To use them, clone and install from source. See [Development](#development) below.
 
 This server can either run against either a [local API offered by the Zotero desktop application](https://groups.google.com/g/zotero-dev/c/ElvHhIFAXrY/m/fA7SKKwsAgAJ)) or through the [Zotero Web API](https://www.zotero.org/support/dev/web_api/v3/start). The local API can be a bit more responsive, but requires that the Zotero app be running on the same computer with the API enabled. To enable the local API, do the following steps:
 
@@ -57,9 +97,31 @@ These are the available configuration options:
 - `ZOTERO_LIBRARY_TYPE`: The type of library (user or group, default: user)
 - `UNSAFE_OPERATIONS`: Set to `all` to enable write tools (required for create/update operations)
 
-### [`uvx`](https://docs.astral.sh/uv/getting-started/installation/) with Local Zotero API
+### With Claude Desktop (this fork, with write tools)
 
-To use this with Claude Desktop and a direct python install with [`uvx`](https://docs.astral.sh/uv/getting-started/installation/), add the following to the `mcpServers` configuration:
+Clone this repo and point directly at the source for full write tool support:
+
+```json
+{
+  "mcpServers": {
+    "zotero": {
+      "command": "python",
+      "args": ["-m", "zotero_mcp"],
+      "env": {
+        "ZOTERO_API_KEY": "YOUR_API_KEY",
+        "ZOTERO_LIBRARY_ID": "YOUR_LIBRARY_ID",
+        "UNSAFE_OPERATIONS": "all"
+      }
+    }
+  }
+}
+```
+
+If using `uv`, replace `"command"` with `"uv"` and `"args"` with `["run", "--directory", "/path/to/zotero-mcp-fork", "zotero-mcp"]`.
+
+### Upstream: `uvx` with Local Zotero API
+
+To use the upstream PyPI version (read-only, no write tools):
 
 ```json
 {
